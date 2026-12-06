@@ -4,6 +4,14 @@ Histórico de releases empacotados e prontos para envio direto ao `public_html/`
 
 ---
 
+## v1.0.2 — 2026-12-06 10:56
+- **Arquivo:** `esportes-na-tv-php-v1.0.2.zip`
+- **SHA-256:** `898620434d7082b2e3b7db23be0d523f3592d525afa42b1765dca88d2fd4673f`
+- **Mudanças:**
+  - Melhorias de SEO para mecanismos de busca: `robots.txt` (com `Sitemap`, `Content-Signal: search=yes, ai-train=no` e bloqueio de crawlers de treinamento de IA), `sitemap.xml` e `404.html` com retorno HTTP 404 real no `.htaccess`.
+  - Substituído `index.html` por `index.php` com metatags canônica/Open Graph/Twitter, dados estruturados JSON-LD (Schema.org: `Organization`, `WebSite`, `WebApplication` e `ItemList`/`SportsEvent`) e renderização inicial da programação em cache no HTML bruto.
+  - Adicionadas páginas institucionais (`sobre.html`, `termos.html`, `contato.html`) e rodapé discreto respeitando o tema escuro/claro.
+
 ## v1.0.1 — 2026-12-06 08:41
 - **Arquivo:** `esportes-na-tv-php-v1.0.1.zip`
 - **SHA-256:** `1197d8aed46a3baa5baab0dd13aa5f50960dd16cf67f9feda7647a4639431e66`

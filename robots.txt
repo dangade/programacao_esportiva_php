@@ -1,0 +1,40 @@
+# Esportes na TV — progesportiva.com
+# Permite indexação em mecanismos de busca e restringe uso para treinamento de IA.
+
+User-agent: *
+Content-Signal: search=yes, ai-train=no
+Allow: /
+Disallow: /api/
+Disallow: /tests/
+Disallow: /releases/
+
+# Bloqueio de crawlers de treinamento de IA
+User-agent: GPTBot
+Disallow: /
+
+User-agent: ChatGPT-User
+Disallow: /
+
+User-agent: ClaudeBot
+Disallow: /
+
+User-agent: anthropic-ai
+Disallow: /
+
+User-agent: Google-Extended
+Disallow: /
+
+User-agent: CCBot
+Disallow: /
+
+User-agent: Bytespider
+Disallow: /
+
+User-agent: Meta-ExternalAgent
+Disallow: /
+
+User-agent: Applebot-Extended
+Disallow: /
+
+Sitemap: https://progesportiva.com/sitemap.xml
+

@@ -23,7 +23,7 @@ jobs:
 
       - name: Validar sintaxe e executar testes unitários PHP
         run: |
-          for f in api/index.php api/src/*.php tests/test_api.php; do
+          for f in index.php api/index.php api/src/*.php tests/test_api.php; do
             php -l "$f"
           done
           php tests/test_api.php
@@ -37,7 +37,13 @@ jobs:
           else
             zip -r "${ZIP_NAME}" \
               .htaccess \
-              index.html \
+              index.php \
+              404.html \
+              sobre.html \
+              termos.html \
+              contato.html \
+              robots.txt \
+              sitemap.xml \
               styles.css \
               icon.svg \
               manifest.webmanifest \
