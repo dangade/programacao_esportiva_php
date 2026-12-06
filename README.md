@@ -4,29 +4,6 @@ Versão web 100% compatível com **hospedagem compartilhada PHP 8 + Apache/LiteS
 
 ---
 
-## 🚀 Como publicar na Hostinger (Premium Web Hosting)
-
-Funciona tanto na raiz (`https://seudominio.com/`) quanto em subpasta (`https://seudominio.com/esportes/`), pois todos os caminhos de assets e da API são relativos.
-
-### Opção A — Deploy via Git no hPanel (Recomendado)
-1. Suba esta pasta (`programacao_esportiva_php`) para um repositório no GitHub.
-2. No **hPanel da Hostinger**, vá em **Avançado → Git**.
-3. Informe a URL do repositório, branch `main` e o caminho de instalação (deixe em branco para instalar direto em `public_html/`, ou informe ex.: `esportes` para `public_html/esportes/`).
-4. Clique em **Criar** e depois em **Implementar (Deploy)**.
-5. Confira em **Avançado → Configuração PHP** se a versão está em **PHP 8.1 ou superior** (padrão na Hostinger).
-
-### Opção B — Upload manual pelo Gerenciador de Arquivos (via Release ZIP)
-1. Baixe o pacote pronto `esportes-na-tv-php-v*.zip` em [Releases no GitHub](https://github.com/dangade/programacao_esportiva_php/releases) (ou na pasta `releases/`).
-2. No hPanel, abra **Arquivos → Gerenciador de Arquivos → `public_html/`** (ou uma subpasta).
-3. Envie e extraia o `.zip` (ele já inclui o arquivo oculto `.htaccess`).
-4. Garanta que a pasta `api/cache/` tenha permissão de escrita (`755` ou `775`).
-
-### Verificação rápida após subir
-- Abra `https://seudominio.com/api/health` → deve retornar `{"status":"ok","runtime":"php-..."}`.
-- Abra `https://seudominio.com/` → o guia **Esportes na TV** deve carregar com todas as 5 abas (**Agenda**, **Esportes**, **Ao Vivo**, **Alertas** e **Canais**).
-
----
-
 ## 💻 Como testar localmente (opcional, com Docker)
 
 ```bash
