@@ -157,6 +157,15 @@ $h = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES | ENT_SUBST
 
         <!-- Header Actions -->
         <div class="header-actions">
+          <a
+            href="https://github.com/dangade/programacao_esportiva/releases/latest/download/Programacao.Esportiva.apk"
+            class="apk-download-btn"
+            title="Baixar aplicativo Android (.apk)"
+            aria-label="Baixar aplicativo Android"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span class="apk-download-label">App Android</span>
+          </a>
           <button type="button" class="icon-btn" id="btn-search-toggle" title="Buscar (atalho: /)" aria-label="Buscar">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
           </button>
@@ -228,6 +237,7 @@ $h = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES | ENT_SUBST
     <footer class="site-footer site-footer-app">
       <div class="site-footer-inner">
         <nav class="site-footer-links" aria-label="Links institucionais">
+          <a href="https://github.com/dangade/programacao_esportiva/releases/latest/download/Programacao.Esportiva.apk">Baixar App Android (.apk)</a>
           <a href="./sobre.html">Sobre</a>
           <a href="./termos.html">Termos e Privacidade</a>
           <a href="./contato.html">Contato</a>

@@ -4,6 +4,12 @@ Histórico de releases empacotados e prontos para envio direto ao `public_html/`
 
 ---
 
+## v1.0.3 — 2026-12-06 11:19
+- **Arquivo:** `esportes-na-tv-php-v1.0.3.zip`
+- **SHA-256:** `b1b2cb89266793e39befc4898f0ae66b02855d3777bfa971d4390a344d39df13`
+- **Mudanças:**
+  - Adicionado botão **App Android** no cabeçalho, link no rodapé e seção de download em `sobre.html` apontando para o link permanente do APK mais recente no GitHub Releases (`releases/latest/download/Programacao.Esportiva.apk`).
+
 ## v1.0.2 — 2026-12-06 10:56
 - **Arquivo:** `esportes-na-tv-php-v1.0.2.zip`
 - **SHA-256:** `898620434d7082b2e3b7db23be0d523f3592d525afa42b1765dca88d2fd4673f`
