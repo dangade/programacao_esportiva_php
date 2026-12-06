@@ -4,4 +4,8 @@ Options -Indexes
 <IfModule mod_rewrite.c>
     RewriteEngine On
     RewriteRule ^(src|cache)/ - [F,L]
+
+    # Roteia /api/<rota> para index.php?route=<rota> (necessário no LiteSpeed/Apache)
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteRule ^(.*)$ index.php?route=$1 [QSA,L]
 </IfModule>
