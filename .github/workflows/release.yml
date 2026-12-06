@@ -1,0 +1,77 @@
+name: Publicar Release no GitHub
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar PHP 8.2
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: curl, dom, xml, mbstring, intl
+
+      - name: Validar sintaxe e executar testes unitários PHP
+        run: |
+          for f in api/index.php api/src/*.php tests/test_api.php; do
+            php -l "$f"
+          done
+          php tests/test_api.php
+
+      - name: Gerar pacote ZIP pronto para Hostinger (public_html)
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          ZIP_NAME="esportes-na-tv-php-${TAG}.zip"
+          if [ -f "releases/${ZIP_NAME}" ]; then
+            cp "releases/${ZIP_NAME}" "${ZIP_NAME}"
+          else
+            zip -r "${ZIP_NAME}" \
+              .htaccess \
+              index.html \
+              styles.css \
+              icon.svg \
+              manifest.webmanifest \
+              js/ \
+              api/.htaccess \
+              api/index.php \
+              api/src/ \
+              api/cache/.gitkeep \
+              -x "api/cache/*.json"
+          fi
+          sha256sum "${ZIP_NAME}" > "${ZIP_NAME}.sha256"
+
+      - name: Extrair notas da versão no CHANGELOG.md
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          python3 - "$TAG" <<'PY' > release_notes.md
+          import sys, re
+          tag = sys.argv[1]
+          with open("releases/CHANGELOG.md", encoding="utf-8") as f:
+              text = f.read()
+          m = re.search(rf"^##\s+{re.escape(tag)}\b.*?(?=^##\s+|\Z)", text, re.M | re.S)
+          if m:
+              print(m.group(0).strip())
+          else:
+              print(f"Release {tag} do Esportes na TV Web (versão PHP / Hostinger).")
+          PY
+
+      - name: Criar GitHub Release com pacote ZIP anexado
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          ZIP_NAME="esportes-na-tv-php-${TAG}.zip"
+          gh release create "$TAG" "$ZIP_NAME" "${ZIP_NAME}.sha256" \
+            --title "Esportes na TV PHP $TAG" \
+            --notes-file release_notes.md

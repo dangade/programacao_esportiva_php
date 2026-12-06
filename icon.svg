@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 112" width="112" height="112" role="img" aria-label="Esportes na TV">
+  <defs>
+    <linearGradient id="iconBgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0A2618" />
+      <stop offset="52%" stop-color="#0C3521" />
+      <stop offset="100%" stop-color="#06140D" />
+    </linearGradient>
+    <radialGradient id="spotGrad" cx="38%" cy="30%" r="65%">
+      <stop offset="0%" stop-color="#22C55E" stop-opacity="0.4" />
+      <stop offset="55%" stop-color="#10B981" stop-opacity="0.15" />
+      <stop offset="100%" stop-color="#06140D" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="cupGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="55%" stop-color="#ECFDF5" />
+      <stop offset="100%" stop-color="#86EFAC" />
+    </linearGradient>
+    <linearGradient id="swooshGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#A3E635" />
+      <stop offset="65%" stop-color="#22C55E" />
+      <stop offset="100%" stop-color="#BBF7D0" />
+    </linearGradient>
+    <linearGradient id="playGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#065F46" />
+      <stop offset="55%" stop-color="#047857" />
+      <stop offset="100%" stop-color="#00C164" />
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="112" height="112" rx="28" fill="url(#iconBgGrad)" stroke="#22C55E" stroke-opacity="0.35" stroke-width="1.5" />
+  <rect x="0" y="0" width="112" height="112" rx="28" fill="url(#spotGrad)" />
+  <g transform="translate(-8, -8) scale(1.185)">
+    <path d="M26,60 C29,48 41,39 58,36 C71,34 80,38 82,45 C79,34 67,29 52,32 C35,35 23,46 25,58 Z" fill="#A3E635" opacity="0.35" />
+    <path d="M38,34 C28.5,33.5 26,39.5 27.5,46.5 C28.8,52.5 34.5,55 41.5,54.5 L41.5,49.8 C36.2,49.8 33,48.3 32.2,44.8 C31.4,41.2 33.2,38.6 38,38.6 Z" fill="#22C55E" />
+    <path d="M70,34 C79.5,33.5 82,39.5 80.5,46.5 C79.2,52.5 73.5,55 66.5,54.5 L66.5,49.8 C71.8,49.8 75,48.3 75.8,44.8 C76.6,41.2 74.8,38.6 70,38.6 Z" fill="#10B981" />
+    <path d="M49.2,56 Q50.4,62.5 46.8,68.5 L61.2,68.5 Q57.6,62.5 58.8,56 Z" fill="#10B981" />
+    <path d="M42.25,67.5 L65.75,67.5 A4.25,4.25 0 0 1 70,71.75 A4.25,4.25 0 0 1 65.75,76 L42.25,76 A4.25,4.25 0 0 1 38,71.75 A4.25,4.25 0 0 1 42.25,67.5 Z" fill="url(#swooshGrad)" />
+    <path d="M40,29 L68,29 A4,4 0 0 1 72,33 L72,39.5 C72,51 64.5,58.8 54,59.5 C43.5,58.8 36,51 36,39.5 L36,33 A4,4 0 0 1 40,29 Z" fill="url(#cupGrad)" />
+    <path d="M49.2,37.8 C49.2,36.4 50.7,35.6 51.9,36.3 L61.8,42.0 C63.0,42.7 63.0,44.3 61.8,45.0 L51.9,50.7 C50.7,51.4 49.2,50.6 49.2,49.2 Z" fill="url(#playGrad)" />
+    <path d="M25,58 C27,69 44,72 64,62 C74,57 81,49 82,43 C83,52 75,63 62,69 C43,77 25,71 25,58 Z" fill="url(#swooshGrad)" />
+  </g>
+</svg>

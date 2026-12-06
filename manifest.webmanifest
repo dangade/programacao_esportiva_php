@@ -1,0 +1,17 @@
+{
+  "name": "Esportes na TV",
+  "short_name": "Esportes TV",
+  "description": "Guia Multi-Esporte da programação esportiva exibida no Brasil (TV aberta, TV fechada, YouTube BR e Streaming).",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#09090B",
+  "theme_color": "#00C164",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

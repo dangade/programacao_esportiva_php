@@ -1,0 +1,7 @@
+# Protege acesso direto aos arquivos internos da API e ao cache JSON
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(src|cache)/ - [F,L]
+</IfModule>
