@@ -4,6 +4,12 @@ Histórico de releases empacotados e prontos para envio direto ao `public_html/`
 
 ---
 
+## v1.0.1 — 2026-12-06 08:41
+- **Arquivo:** `esportes-na-tv-php-v1.0.1.zip`
+- **SHA-256:** `1197d8aed46a3baa5baab0dd13aa5f50960dd16cf67f9feda7647a4639431e66`
+- **Mudanças:**
+  - Corrigido roteamento das rotas `/api/*` no LiteSpeed/Apache da Hostinger adicionando a regra `RewriteRule ^(.*)$ index.php?route=$1 [QSA,L]` diretamente em `api/.htaccess` (antes o `RewriteEngine On` da subpasta sobrescrevia a regra do `.htaccess` raiz, causando `404` em `/api/schedule` e `/api/health`).
+
 ## v1.0.0 — 2026-12-06 08:20
 - **Arquivo:** `esportes-na-tv-php-v1.0.0.zip`
 - **SHA-256:** `a4136d0b1ea0c62b4d865f4aa7e24fb46f62a92d862d3e744888f7f0e4e9858d`
