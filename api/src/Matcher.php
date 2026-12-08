@@ -9,6 +9,8 @@ namespace EsportesNaTv;
 
 final class ScoreMatcher
 {
+    private const MAX_START_TIME_DIFF_MILLIS = 90 * 60000;
+
     private const STOP_WORDS = [
         'fc' => true, 'sc' => true, 'ec' => true, 'ac' => true, 'cf' => true, 'cd' => true,
         'rc' => true, 'rcd' => true, 'sv' => true, 'tsg' => true, 'vfl' => true, 'vfb' => true,
@@ -16,8 +18,10 @@ final class ScoreMatcher
         'de' => true, 'da' => true, 'do' => true, 'dos' => true, 'das' => true, 'la' => true,
         'el' => true, 'st' => true, 'club' => true, 'clube' => true, 'sport' => true,
         'esporte' => true, 'atletico' => true, 'atl' => true, 'united' => true, 'city' => true,
-        'real' => true, 'f' => true, 'm' => true, 'fem' => true, 'masc' => true, 'u20' => true,
-        's20' => true, 'ii' => true, '1899' => true, '05' => true, '04' => true,
+        'real' => true, 'f' => true, 'm' => true, 'fem' => true, 'masc' => true,
+        'sub' => true, 'u17' => true, 'u19' => true, 'u20' => true, 'u21' => true, 'u23' => true,
+        's17' => true, 's19' => true, 's20' => true, '17' => true, '19' => true, '20' => true,
+        '21' => true, '23' => true, 'ii' => true, '1899' => true, '05' => true, '04' => true,
     ];
 
     private const WORD_ALIASES = [
@@ -152,6 +156,85 @@ final class ScoreMatcher
         return ($hSim + $aSim) / 2.0;
     }
 
+    /** @return array{isYouth:bool,ageGroup:?string,isReserve:bool} */
+    private static function extractCategoryProfile(string $competitionText, string $homeName, string $awayName): array
+    {
+        $combined = TextUtil::normalize($competitionText . ' ' . $homeName . ' ' . $awayName);
+        $ageGroup = null;
+        if (preg_match('/\b(?:sub[\s-]?(\d{2})|u[\s-]?(\d{2})|s(\d{2})f?)\b/', $combined, $m) === 1) {
+            $ageGroup = ($m[1] ?? '') !== '' ? $m[1] : (($m[2] ?? '') !== '' ? $m[2] : (($m[3] ?? '') !== '' ? $m[3] : null));
+        }
+        $isYouth = $ageGroup !== null
+            || preg_match('/\b(?:youth|juniores|junior|juvenil|copinha|primavera|aspirantes)\b/', $combined) === 1;
+        $isReserve = self::isReserveTeamName($homeName) || self::isReserveTeamName($awayName);
+        return [
+            'isYouth' => $isYouth,
+            'ageGroup' => $ageGroup,
+            'isReserve' => $isReserve,
+        ];
+    }
+
+    private static function isReserveTeamName(string $teamName): bool
+    {
+        $clean = trim((string) preg_replace('/\s*\([^)]*\)\s*$/', '', $teamName));
+        $norm = TextUtil::normalize($clean);
+        return $norm !== '' && preg_match('/(?:^|\s)(?:b|ii|reserves?)$/', $norm) === 1;
+    }
+
+    /**
+     * @param array{isYouth:bool,ageGroup:?string,isReserve:bool} $eventCat
+     * @param array{isYouth:bool,ageGroup:?string,isReserve:bool} $candCat
+     */
+    private static function isCategoryCompatible(array $eventCat, array $candCat): bool
+    {
+        if ($eventCat['isYouth'] !== $candCat['isYouth']) {
+            return false;
+        }
+        if ($eventCat['ageGroup'] !== null && $candCat['ageGroup'] !== null && $eventCat['ageGroup'] !== $candCat['ageGroup']) {
+            return false;
+        }
+        if ($eventCat['isReserve'] !== $candCat['isReserve']) {
+            return false;
+        }
+        return true;
+    }
+
+    private static function isExplicitlyMen(string $text): bool
+    {
+        $norm = TextUtil::normalize($text);
+        return preg_match('/\b(?:masculino|masculina|masc\.?|men)\b|\(m\)/', $norm) === 1;
+    }
+
+    private static function isTimeCompatible(int $eventStartMillis, ?int $candStartMillis): bool
+    {
+        if ($eventStartMillis <= 0 || $candStartMillis === null || $candStartMillis <= 0) {
+            return true;
+        }
+        return abs($eventStartMillis - $candStartMillis) <= self::MAX_START_TIME_DIFF_MILLIS;
+    }
+
+    private static function startTimeDiff(int $eventStartMillis, ?int $candStartMillis): int
+    {
+        if ($eventStartMillis <= 0 || $candStartMillis === null || $candStartMillis <= 0) {
+            return (int) (PHP_INT_MAX / 2);
+        }
+        return abs($eventStartMillis - $candStartMillis);
+    }
+
+    private static function isBetterMatch(float $quality, int $timeDiff, float $bestQuality, int $bestTimeDiff): bool
+    {
+        if ($quality > $bestQuality + 0.02) {
+            return true;
+        }
+        if ($bestQuality > $quality + 0.02) {
+            return false;
+        }
+        if ($timeDiff !== $bestTimeDiff) {
+            return $timeDiff < $bestTimeDiff;
+        }
+        return $quality > $bestQuality;
+    }
+
     /**
      * @param array<int, array<string, mixed>> $events
      * @param array<int, array<string, mixed>> $scores
@@ -171,6 +254,11 @@ final class ScoreMatcher
                 'homeShort' => trim((string) ($s['homeShortName'] ?? '')) !== '' ? self::prepareTeam((string) $s['homeShortName']) : null,
                 'away' => self::prepareTeam((string) $s['awayName']),
                 'awayShort' => trim((string) ($s['awayShortName'] ?? '')) !== '' ? self::prepareTeam((string) $s['awayShortName']) : null,
+                'category' => self::extractCategoryProfile(
+                    (string) ($s['competitionName'] ?? ''),
+                    (string) $s['homeName'],
+                    (string) $s['awayName']
+                ),
             ];
         }
 
@@ -190,34 +278,91 @@ final class ScoreMatcher
 
             $cleanHome = self::prepareTeam(trim((string) preg_replace('/\s*\([^)]*\)\s*$/', '', $homeRaw)));
             $cleanAway = self::prepareTeam(trim((string) preg_replace('/\s*\([^)]*\)\s*$/', '', $awayRaw)));
+            $eventStartMillis = (int) ($event['startEpochMillis'] ?? 0);
+            $eventIsWomen = (bool) ($event['isWomen'] ?? false);
+            $eventCompTitle = ((string) ($event['competition'] ?? '')) . ' ' . ((string) ($event['title'] ?? ''));
+            $eventCategory = self::extractCategoryProfile($eventCompTitle, $homeRaw, $awayRaw);
+            $eventExplicitlyMen = self::isExplicitlyMen($eventCompTitle . ' ' . $homeRaw . ' ' . $awayRaw);
 
-            $bestScoreMatch = null;
-            $bestScoreQuality = 0.0;
-            $scoreSwapped = false;
-
-            $bestMetaMatch = null;
-            $bestMetaQuality = 0.0;
-            $metaSwapped = false;
-
+            $compatible = [];
+            $hasNonWomen = false;
             foreach ($candidates as $cand) {
+                $raw = $cand['raw'];
+                $candStartMillis = isset($raw['startEpochMillis']) && is_int($raw['startEpochMillis']) ? $raw['startEpochMillis'] : null;
+                $candIsWomen = (bool) ($raw['isWomen'] ?? false);
+
+                if (!self::isTimeCompatible($eventStartMillis, $candStartMillis)) {
+                    continue;
+                }
+                if (!self::isCategoryCompatible($eventCategory, $cand['category'])) {
+                    continue;
+                }
+                if ($eventIsWomen && !$candIsWomen) {
+                    continue;
+                }
+                if (!$eventIsWomen && $candIsWomen && $eventExplicitlyMen) {
+                    continue;
+                }
+
                 $direct = self::pairSimilarity($cleanHome, $cleanAway, $cand);
                 $reverse = $direct < 0.99 ? self::pairSimilarity($cleanAway, $cleanHome, $cand) : 0.0;
                 $quality = max($direct, $reverse);
-                $swapped = $reverse > $direct;
                 if ($quality < 0.70) {
                     continue;
                 }
 
-                if ($quality > $bestMetaQuality) {
+                if (!$candIsWomen) {
+                    $hasNonWomen = true;
+                }
+                $compatible[] = [
+                    'raw' => $raw,
+                    'quality' => $quality,
+                    'swapped' => $reverse > $direct,
+                    'timeDiff' => self::startTimeDiff($eventStartMillis, $candStartMillis),
+                ];
+            }
+
+            if (count($compatible) === 0) {
+                $out[] = $event;
+                continue;
+            }
+
+            // Se o evento não indica feminino e existe candidato masculino/neutro compatível,
+            // não permite que um jogo feminino roube o placar.
+            if (!$eventIsWomen && $hasNonWomen) {
+                $compatible = array_values(array_filter(
+                    $compatible,
+                    static fn(array $c): bool => empty($c['raw']['isWomen'])
+                ));
+            }
+
+            $bestScoreMatch = null;
+            $bestScoreQuality = 0.0;
+            $bestScoreTimeDiff = PHP_INT_MAX;
+            $scoreSwapped = false;
+
+            $bestMetaMatch = null;
+            $bestMetaQuality = 0.0;
+            $bestMetaTimeDiff = PHP_INT_MAX;
+            $metaSwapped = false;
+
+            foreach ($compatible as $item) {
+                $raw = $item['raw'];
+                $quality = $item['quality'];
+                $timeDiff = $item['timeDiff'];
+                $swapped = $item['swapped'];
+
+                if (self::isBetterMatch($quality, $timeDiff, $bestMetaQuality, $bestMetaTimeDiff)) {
                     $bestMetaQuality = $quality;
-                    $bestMetaMatch = $cand['raw'];
+                    $bestMetaTimeDiff = $timeDiff;
+                    $bestMetaMatch = $raw;
                     $metaSwapped = $swapped;
                 }
 
-                $raw = $cand['raw'];
                 $hasScoreOrState = ($raw['homeScore'] !== null && $raw['awayScore'] !== null) || $raw['isFinished'] || $raw['isLive'];
-                if ($hasScoreOrState && $quality > $bestScoreQuality) {
+                if ($hasScoreOrState && self::isBetterMatch($quality, $timeDiff, $bestScoreQuality, $bestScoreTimeDiff)) {
                     $bestScoreQuality = $quality;
+                    $bestScoreTimeDiff = $timeDiff;
                     $bestScoreMatch = $raw;
                     $scoreSwapped = $swapped;
                 }
@@ -246,7 +391,7 @@ final class ScoreMatcher
 
             $event['homeLogoUrl'] = $event['homeLogoUrl'] ?? $resolvedHomeLogo;
             $event['awayLogoUrl'] = $event['awayLogoUrl'] ?? $resolvedAwayLogo;
-            $event['isWomen'] = (bool) ($event['isWomen'] ?? false)
+            $event['isWomen'] = $eventIsWomen
                 || (bool) ($bestScoreMatch['isWomen'] ?? false)
                 || (bool) ($logoMatch['isWomen'] ?? false);
 
@@ -270,15 +415,38 @@ final class ScoreMatcher
 
         $cleanHome = self::prepareTeam(trim((string) preg_replace('/\s*\([^)]*\)\s*$/', '', $homeRaw)));
         $cleanAway = self::prepareTeam(trim((string) preg_replace('/\s*\([^)]*\)\s*$/', '', $awayRaw)));
+        $eventStartMillis = (int) ($event['startEpochMillis'] ?? 0);
+        $eventIsWomen = (bool) ($event['isWomen'] ?? false);
+        $eventCompTitle = ((string) ($event['competition'] ?? '')) . ' ' . ((string) ($event['title'] ?? ''));
+        $eventCategory = self::extractCategoryProfile($eventCompTitle, $homeRaw, $awayRaw);
+        $eventExplicitlyMen = self::isExplicitlyMen($eventCompTitle . ' ' . $homeRaw . ' ' . $awayRaw);
 
-        $bestMatch = null;
-        $bestQuality = 0.0;
-        $bestSwapped = false;
-
+        $compatible = [];
+        $hasNonWomen = false;
         foreach ($scores as $raw) {
             if (($raw['sport'] ?? '') !== ($event['sport'] ?? '')) {
                 continue;
             }
+            $candStartMillis = isset($raw['startEpochMillis']) && is_int($raw['startEpochMillis']) ? $raw['startEpochMillis'] : null;
+            $candIsWomen = (bool) ($raw['isWomen'] ?? false);
+            if (!self::isTimeCompatible($eventStartMillis, $candStartMillis)) {
+                continue;
+            }
+            $candCategory = self::extractCategoryProfile(
+                (string) ($raw['competitionName'] ?? ''),
+                (string) $raw['homeName'],
+                (string) $raw['awayName']
+            );
+            if (!self::isCategoryCompatible($eventCategory, $candCategory)) {
+                continue;
+            }
+            if ($eventIsWomen && !$candIsWomen) {
+                continue;
+            }
+            if (!$eventIsWomen && $candIsWomen && $eventExplicitlyMen) {
+                continue;
+            }
+
             $cand = [
                 'raw' => $raw,
                 'home' => self::prepareTeam((string) $raw['homeName']),
@@ -289,10 +457,40 @@ final class ScoreMatcher
             $direct = self::pairSimilarity($cleanHome, $cleanAway, $cand);
             $reverse = $direct < 0.99 ? self::pairSimilarity($cleanAway, $cleanHome, $cand) : 0.0;
             $quality = max($direct, $reverse);
-            if ($quality >= 0.70 && $quality > $bestQuality) {
-                $bestQuality = $quality;
-                $bestMatch = $raw;
-                $bestSwapped = $reverse > $direct;
+            if ($quality >= 0.70) {
+                if (!$candIsWomen) {
+                    $hasNonWomen = true;
+                }
+                $compatible[] = [
+                    'raw' => $raw,
+                    'quality' => $quality,
+                    'swapped' => $reverse > $direct,
+                    'timeDiff' => self::startTimeDiff($eventStartMillis, $candStartMillis),
+                ];
+            }
+        }
+
+        if (count($compatible) === 0) {
+            return null;
+        }
+        if (!$eventIsWomen && $hasNonWomen) {
+            $compatible = array_values(array_filter(
+                $compatible,
+                static fn(array $c): bool => empty($c['raw']['isWomen'])
+            ));
+        }
+
+        $bestMatch = null;
+        $bestQuality = 0.0;
+        $bestTimeDiff = PHP_INT_MAX;
+        $bestSwapped = false;
+
+        foreach ($compatible as $item) {
+            if (self::isBetterMatch($item['quality'], $item['timeDiff'], $bestQuality, $bestTimeDiff)) {
+                $bestQuality = $item['quality'];
+                $bestTimeDiff = $item['timeDiff'];
+                $bestMatch = $item['raw'];
+                $bestSwapped = $item['swapped'];
             }
         }
 

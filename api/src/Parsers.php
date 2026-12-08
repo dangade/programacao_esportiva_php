@@ -590,6 +590,11 @@ final class FutebolNaTvParser
                 && ctype_digit($rawHomeScore)
                 && ctype_digit($rawAwayScore);
 
+            $tsRaw = HtmlDomHelper::attr($article, 'data-ts');
+            $startEpochMillis = ($tsRaw !== '' && ctype_digit($tsRaw) && (int) $tsRaw > 0)
+                ? ((int) $tsRaw) * 1000
+                : null;
+
             $results[] = [
                 'sport' => 'FUTEBOL',
                 'homeName' => $homeName,
@@ -608,6 +613,8 @@ final class FutebolNaTvParser
                 'competitionId' => null,
                 'homeCompetitorId' => null,
                 'awayCompetitorId' => null,
+                'startEpochMillis' => $startEpochMillis,
+                'competitionName' => $headText,
             ];
         }
 
@@ -888,9 +895,20 @@ final class Scores365Parser
             $fullStatus = trim((string) ($game['statusText'] ?? ''));
             $statusText = $shortStatus !== '' ? $shortStatus : ($fullStatus !== '' ? $fullStatus : ($statusGroup === 4 ? 'FIM' : ($statusGroup === 3 ? 'VIVO' : '')));
 
+            $competitionName = trim((string) ($game['competitionDisplayName'] ?? ''));
+            $startEpochMillis = null;
+            $rawStartTime = trim((string) ($game['startTime'] ?? ''));
+            if ($rawStartTime !== '') {
+                try {
+                    $startEpochMillis = (new \DateTimeImmutable($rawStartTime))->getTimestamp() * 1000;
+                } catch (\Throwable) {
+                    $startEpochMillis = null;
+                }
+            }
+
             $isWomen = ($homeObj['gender'] ?? null) === 2
                 || ($awayObj['gender'] ?? null) === 2
-                || FutebolNaTvParser::detectWomen($homeName . ' ' . $awayName);
+                || FutebolNaTvParser::detectWomen($competitionName . ' ' . $homeName . ' ' . $awayName);
 
             $results[] = [
                 'sport' => $sport,
@@ -910,6 +928,8 @@ final class Scores365Parser
                 'competitionId' => is_int($game['competitionId'] ?? null) ? $game['competitionId'] : null,
                 'homeCompetitorId' => is_int($homeObj['id'] ?? null) ? $homeObj['id'] : null,
                 'awayCompetitorId' => is_int($awayObj['id'] ?? null) ? $awayObj['id'] : null,
+                'startEpochMillis' => $startEpochMillis,
+                'competitionName' => $competitionName,
             ];
         }
 

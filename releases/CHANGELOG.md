@@ -4,6 +4,14 @@ Histórico de releases empacotados e prontos para envio direto ao `public_html/`
 
 ---
 
+## v1.0.5 — 2026-12-08 15:32
+- **Arquivo:** `esportes-na-tv-php-v1.0.5.zip`
+- **SHA-256:** `82c075bb669f6d651f381d1cee0c65715394eca530e0c3660c8c2aef318d0922`
+- **Mudanças:**
+  - **Correção no cruzamento de placares (`ScoreMatcher`):** adicionadas validação de horário de início (tolerância de 90 min), separação de categorias de base e times B (`Sub-17`/`Sub-19`/`Sub-20`/`U19`/`Youth`/`B`/`II` vs profissional) e separação de gênero (`Feminino` vs `Masculino`) tanto em `applyScores()` quanto em `findBestScoreMatch()`, evitando que jogos futuros (ex.: Champions League às 17h) herdem o placar/status `FIM` de partidas da UEFA Youth League Sub-19 disputadas mais cedo.
+  - Extraídos `startEpochMillis` e `competitionName` em `Scores365Parser::parseAllScores()` (`startTime` + `competitionDisplayName`) e `FutebolNaTvParser::parseHtml()` (`data-ts` + `.m-head`).
+  - Versionamento de cache (`CACHE_SCHEMA_VERSION = 2`) em `ScheduleRepository` para invalidar automaticamente arquivos de cache antigos logo após o deploy, além de novos testes unitários em `tests/test_api.php`.
+
 ## v1.0.4 — 2026-12-07 21:20
 - **Arquivo:** `esportes-na-tv-php-v1.0.4.zip`
 - **SHA-256:** `0c54e3dc868425d9547dd0d3266ce811ba9adb0f75c765c5c15612cf4c7768e4`

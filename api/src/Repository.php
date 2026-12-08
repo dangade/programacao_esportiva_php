@@ -10,6 +10,8 @@ namespace EsportesNaTv;
 
 final class ScheduleRepository
 {
+    private const CACHE_SCHEMA_VERSION = 2;
+
     private string $cacheDir;
     private FootballLogosSource $footballLogos;
     private AthletePhotoSource $athletePhotos;
@@ -51,7 +53,7 @@ final class ScheduleRepository
             }
         }
 
-        if (!$force && count($existingRealEvents) > 0) {
+        if (!$force && count($existingRealEvents) > 0 && ((int) ($cached['schemaVersion'] ?? 0)) >= self::CACHE_SCHEMA_VERSION) {
             $ageSec = ($nowMillis - (int) ($cached['lastUpdatedMillis'] ?? 0)) / 1000.0;
             if ($ageSec < $ttlSeconds) {
                 $cached['events'] = $existingRealEvents;
@@ -169,6 +171,7 @@ final class ScheduleRepository
 
             if (count($enriched) > 0) {
                 $payload = [
+                    'schemaVersion' => self::CACHE_SCHEMA_VERSION,
                     'dateIso' => $dateIso,
                     'events' => $enriched,
                     'isUsingOfflineSeed' => false,

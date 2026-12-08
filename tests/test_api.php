@@ -210,5 +210,82 @@ assertEq(['Band', 'SporTV 3'], array_column($merged[0]['channels'], 'name'), 'me
 
 assertEq(10, count(SampleScheduleSeed::forDate('2026-12-06')), 'SampleScheduleSeed count');
 
+// 7. ScoreMatcher: Youth League vs Senior Champions League & Women vs Men isolation
+$s365MixedJson = json_encode([
+    'games' => [
+        [
+            'id' => 4829000,
+            'sportId' => 1,
+            'competitionId' => 572,
+            'competitionDisplayName' => 'Uefa Youth League',
+            'startTime' => '2026-12-08T08:00:00-03:00',
+            'statusGroup' => 4,
+            'shortStatusText' => 'Fim',
+            'homeCompetitor' => ['id' => 1001, 'name' => 'Barcelona Sub-19', 'score' => 1.0, 'gender' => 1],
+            'awayCompetitor' => ['id' => 1002, 'name' => 'Manchester City Sub-19', 'score' => 3.0, 'gender' => 1],
+        ],
+        [
+            'id' => 4828405,
+            'sportId' => 1,
+            'competitionId' => 7,
+            'competitionDisplayName' => 'Liga dos Campeões',
+            'startTime' => '2026-12-08T17:00:00-03:00',
+            'statusGroup' => 2,
+            'shortStatusText' => 'Prog.',
+            'homeCompetitor' => ['id' => 2001, 'name' => 'FC Barcelona', 'score' => -1.0, 'gender' => 1],
+            'awayCompetitor' => ['id' => 2002, 'name' => 'Manchester City', 'score' => -1.0, 'gender' => 1],
+        ],
+    ],
+]);
+$s365Mixed = Scores365Parser::parseAllScores((string) $s365MixedJson);
+assertEq(2, count($s365Mixed), '365Scores mixed parsed count');
+
+$youthStart = 1796727600000;  // 2026-12-08T08:00:00-03:00
+$seniorStart = 1796760000000; // 2026-12-08T17:00:00-03:00
+
+$uclTestEvents = [
+    [
+        'id' => 'youth1', 'dateIso' => '2026-12-08', 'startEpochMillis' => $youthStart, 'timeDisplay' => '08:00',
+        'sport' => 'FUTEBOL', 'competition' => 'Youth League', 'title' => 'Barcelona x Manchester City',
+        'homeTeam' => 'Barcelona', 'awayTeam' => 'Manchester City', 'channels' => [],
+        'homeScore' => null, 'awayScore' => null, 'matchStatusText' => null,
+        'isFinishedConfirmed' => false, 'isLiveConfirmed' => false,
+        'homeLogoUrl' => null, 'awayLogoUrl' => null, 'isWomen' => false,
+    ],
+    [
+        'id' => 'senior1', 'dateIso' => '2026-12-08', 'startEpochMillis' => $seniorStart, 'timeDisplay' => '17:00',
+        'sport' => 'FUTEBOL', 'competition' => 'Champions league', 'title' => 'Barcelona x Manchester City',
+        'homeTeam' => 'Barcelona', 'awayTeam' => 'Manchester City', 'channels' => [],
+        'homeScore' => null, 'awayScore' => null, 'matchStatusText' => null,
+        'isFinishedConfirmed' => false, 'isLiveConfirmed' => false,
+        'homeLogoUrl' => null, 'awayLogoUrl' => null, 'isWomen' => false,
+    ],
+];
+$uclMatched = ScoreMatcher::applyScores($uclTestEvents, $s365Mixed);
+assertEq(true, $uclMatched[0]['isFinishedConfirmed'], 'Youth League receives finished score');
+assertEq('1', $uclMatched[0]['homeScore'], 'Youth League homeScore');
+assertEq('3', $uclMatched[0]['awayScore'], 'Youth League awayScore');
+assertEq(false, $uclMatched[1]['isFinishedConfirmed'], 'Senior UCL does NOT inherit Youth League FIM');
+assertEq(null, $uclMatched[1]['homeScore'], 'Senior UCL homeScore stays null');
+
+$bestSenior = ScoreMatcher::findBestScoreMatch($uclTestEvents[1], $s365Mixed);
+assertEq(4828405, $bestSenior[0]['gameId'] ?? null, 'findBestScoreMatch picks senior UCL gameId');
+
+$womenIsolation = ScoreMatcher::applyScores([[
+    'id' => 'w1', 'dateIso' => '2026-12-08', 'startEpochMillis' => 1796756400000, 'timeDisplay' => '16:00',
+    'sport' => 'FUTEBOL', 'competition' => 'Brasileirão Feminino', 'title' => 'Flamengo x Palmeiras',
+    'homeTeam' => 'Flamengo', 'awayTeam' => 'Palmeiras', 'channels' => [],
+    'homeScore' => null, 'awayScore' => null, 'matchStatusText' => null,
+    'isFinishedConfirmed' => false, 'isLiveConfirmed' => false,
+    'homeLogoUrl' => null, 'awayLogoUrl' => null, 'isWomen' => true,
+]], [[
+    'sport' => 'FUTEBOL', 'homeName' => 'Flamengo', 'homeShortName' => '', 'awayName' => 'Palmeiras', 'awayShortName' => '',
+    'homeScore' => '2', 'awayScore' => '0', 'isFinished' => true, 'isLive' => false, 'statusText' => 'FIM',
+    'homeLogoUrl' => null, 'awayLogoUrl' => null, 'isWomen' => false, 'startEpochMillis' => 1796756400000,
+    'competitionName' => 'Brasileirão Série A',
+]]);
+assertEq(false, $womenIsolation[0]['isFinishedConfirmed'], 'Women event does NOT inherit Men score');
+assertEq(null, $womenIsolation[0]['homeScore'], 'Women event homeScore stays null');
+
 echo "PHP Tests: {$passed} passed, {$failed} failed\n";
 exit($failed === 0 ? 0 : 1);
