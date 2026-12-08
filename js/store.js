@@ -2,7 +2,7 @@
  * LocalStorage-backed user preferences, pinned groups, scheduled alerts, and schedule cache.
  */
 
-import { SPORT_CATEGORIES } from "./constants.js";
+import { SPORT_CATEGORIES, eventStatus, sportFromKey } from "./constants.js";
 
 const PREFS_KEY = "esportesnatv_prefs_v1";
 const ALERTS_KEY = "esportesnatv_alerts_v1";
@@ -158,12 +158,36 @@ export function setAllSportsPref(prefs, enabled) {
   };
 }
 
+export function estimatedAlertEndEpochMillis(alert) {
+  const sport = sportFromKey(alert?.sportName);
+  return (alert?.startEpochMillis || 0) + sport.estimatedDurationMinutes * 60_000;
+}
+
+export function isAlertEventFinished(alert, nowMillis = Date.now(), event = null) {
+  if (event) {
+    return eventStatus(event, nowMillis) === "FINISHED";
+  }
+  return nowMillis > estimatedAlertEndEpochMillis(alert);
+}
+
+export function pruneFinishedAlertsList(alerts, nowMillis = Date.now(), eventsById = null) {
+  if (!Array.isArray(alerts)) return [];
+  return alerts.filter((alert) => {
+    const matchedEvent = eventsById ? eventsById.get(alert.eventId) || null : null;
+    return !isAlertEventFinished(alert, nowMillis, matchedEvent);
+  });
+}
+
 export function loadAlerts() {
   try {
     const raw = localStorage.getItem(ALERTS_KEY);
     const list = raw ? JSON.parse(raw) : [];
-    const cutoff = Date.now() - 24 * 3600_000;
-    return Array.isArray(list) ? list.filter((a) => (a.startEpochMillis || 0) > cutoff) : [];
+    if (!Array.isArray(list)) return [];
+    const active = pruneFinishedAlertsList(list, Date.now());
+    if (active.length !== list.length) {
+      saveAlerts(active);
+    }
+    return active;
   } catch {
     return [];
   }
@@ -197,7 +221,13 @@ export function savePinnedGroups(pinnedSet) {
 export function loadCachedSchedule(dateIso) {
   try {
     const raw = localStorage.getItem(`${CACHE_PREFIX}${dateIso}`);
-    return raw ? JSON.parse(raw) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.events)) return null;
+    return {
+      ...parsed,
+      events: parsed.events.filter((ev) => !ev?.dateIso || ev.dateIso === dateIso),
+    };
   } catch {
     return null;
   }

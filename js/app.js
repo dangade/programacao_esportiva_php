@@ -28,6 +28,7 @@ import {
 } from "./constants.js";
 import {
   allSportsEnabled,
+  isAlertEventFinished,
   isChannelCheckedInDirectory,
   isChannelEnabled,
   isSportEnabled,
@@ -35,6 +36,7 @@ import {
   loadCachedSchedule,
   loadPinnedGroups,
   loadPreferences,
+  pruneFinishedAlertsList,
   saveAlerts,
   saveCachedSchedule,
   savePinnedGroups,
@@ -43,7 +45,7 @@ import {
   toggleDisabledChannelPref,
   toggleSportPref,
   toggleStreamingChannelPref,
-} from "./store.js";
+} from "./store.js?v=1.0.4";
 import {
   dispatchWebNotification,
   requestBrowserNotificationPermission,
@@ -406,11 +408,38 @@ async function fetchMatchDetails(event) {
 // ---------------------------------------------------------------------------
 // Alerts Management & Scheduler
 // ---------------------------------------------------------------------------
+function buildAllLoadedEventsIndex(extraEvents = []) {
+  const byId = new Map();
+  for (const day of Object.values(state.eventsByDate)) {
+    for (const ev of day?.events || []) {
+      byId.set(ev.id, ev);
+    }
+  }
+  for (const ev of extraEvents) {
+    byId.set(ev.id, ev);
+  }
+  return byId;
+}
+
+function pruneFinishedAlerts(extraEvents = []) {
+  const now = Date.now();
+  const byId = buildAllLoadedEventsIndex(extraEvents);
+  const next = pruneFinishedAlertsList(state.alerts, now, byId);
+  if (next.length !== state.alerts.length) {
+    state.alerts = next;
+    saveAlerts(state.alerts);
+    return true;
+  }
+  return false;
+}
+
 function syncActiveAlertsWithSchedule(events) {
   const now = Date.now();
-  let changed = false;
-  const byId = new Map(events.map((e) => [e.id, e]));
-  state.alerts = state.alerts.map((alert) => {
+  const byId = buildAllLoadedEventsIndex(events);
+  const activeAlerts = pruneFinishedAlertsList(state.alerts, now, byId);
+  let changed = activeAlerts.length !== state.alerts.length;
+
+  state.alerts = activeAlerts.map((alert) => {
     const ev = byId.get(alert.eventId);
     if (!ev || alert.isFired || ev.startEpochMillis <= now) return alert;
     const updatedChannels = channelsSummary(ev);
@@ -432,8 +461,19 @@ function syncActiveAlertsWithSchedule(events) {
 }
 
 async function scheduleAlertForEvent(event, leadMinutes) {
-  await requestBrowserNotificationPermission();
   const now = Date.now();
+  if (eventStatus(event, now) === "FINISHED") {
+    const hadAlert = state.alerts.some((a) => a.eventId === event.id);
+    if (hadAlert) {
+      state.alerts = state.alerts.filter((a) => a.eventId !== event.id);
+      saveAlerts(state.alerts);
+    }
+    showToast("Este evento já foi encerrado.");
+    render();
+    return false;
+  }
+
+  await requestBrowserNotificationPermission();
   const rawTrigger = event.startEpochMillis - leadMinutes * 60_000;
   const triggerMillis =
     rawTrigger <= now && event.startEpochMillis > now
@@ -465,6 +505,7 @@ async function scheduleAlertForEvent(event, leadMinutes) {
   );
   saveAlerts(state.alerts);
   render();
+  return true;
 }
 
 function cancelAlertById(eventId) {
@@ -482,16 +523,26 @@ async function toggleAlertForEvent(event) {
     showToast(`Alerta removido: ${event.title}`);
     render();
   } else {
+    if (eventStatus(event, Date.now()) === "FINISHED") {
+      showToast("Este evento já foi encerrado.");
+      return;
+    }
     const lead = state.preferences.defaultLeadMinutes;
-    await scheduleAlertForEvent(event, lead);
-    showToast(`Alerta ativado (${lead} min antes) • Onde assistir: ${channelsSummary(event)}`);
+    const saved = await scheduleAlertForEvent(event, lead);
+    if (saved) {
+      showToast(`Alerta ativado (${lead} min antes) • Onde assistir: ${channelsSummary(event)}`);
+    }
   }
 }
 
 function checkDueAlerts() {
   const now = Date.now();
+  const byId = buildAllLoadedEventsIndex();
+  const pruned = pruneFinishedAlerts();
   let changed = false;
   for (const alert of state.alerts) {
+    const matchedEvent = byId.get(alert.eventId) || null;
+    if (isAlertEventFinished(alert, now, matchedEvent)) continue;
     if (!alert.isFired && alert.triggerEpochMillis <= now && now <= alert.startEpochMillis + 30 * 60_000) {
       alert.isFired = true;
       changed = true;
@@ -499,6 +550,7 @@ function checkDueAlerts() {
     }
   }
   if (changed) saveAlerts(state.alerts);
+  if (pruned) render();
 }
 
 // ---------------------------------------------------------------------------
@@ -1842,8 +1894,10 @@ function setupEventListeners() {
       closeEventModal();
     } else if (action === "save-sheet-alert" && ev) {
       const lead = state.sheetChosenLead;
-      await scheduleAlertForEvent(ev, lead);
-      showToast(`Alerta salvo (${lead} min antes): ${ev.title} • ${channelsSummary(ev)}`);
+      const saved = await scheduleAlertForEvent(ev, lead);
+      if (saved) {
+        showToast(`Alerta salvo (${lead} min antes): ${ev.title} • ${channelsSummary(ev)}`);
+      }
       closeEventModal();
     } else if (action === "cancel-sheet-alert" && ev) {
       cancelAlertById(ev.id);
@@ -1898,6 +1952,7 @@ function setupEventListeners() {
 // ---------------------------------------------------------------------------
 // Bootstrap
 // ---------------------------------------------------------------------------
+pruneFinishedAlerts();
 setupEventListeners();
 render();
 fetchSchedule(state.todayIso, false);
@@ -1906,6 +1961,7 @@ fetchSocialAgenda(false);
 // Periodic live clock update (every 30s) + alert checker (every 10s)
 setInterval(() => {
   state.nowMillis = Date.now();
+  pruneFinishedAlerts();
   render();
 }, 30_000);
 

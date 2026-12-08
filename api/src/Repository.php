@@ -37,30 +37,44 @@ final class ScheduleRepository
 
         $todayIso = $today->format('Y-m-d');
         $isTodayOrPast = $targetDate <= $today;
+        $isPastDate = $targetDate < $today;
         $ttlSeconds = ($dateIso === $todayIso) ? 180 : 1200; // 3 min today, 20 min other dates
         $nowMillis = (int) round(microtime(true) * 1000);
 
         $cached = $this->readJsonCache("schedule_{$dateIso}.json");
-        if (!$force && is_array($cached) && !empty($cached['events']) && empty($cached['isUsingOfflineSeed'])) {
+        $existingRealEvents = [];
+        if (is_array($cached) && empty($cached['isUsingOfflineSeed']) && is_array($cached['events'] ?? null)) {
+            foreach ($cached['events'] as $ev) {
+                if (is_array($ev) && ($ev['source'] ?? '') !== 'offline_seed' && ($ev['dateIso'] ?? '') === $dateIso) {
+                    $existingRealEvents[] = $ev;
+                }
+            }
+        }
+
+        if (!$force && count($existingRealEvents) > 0) {
             $ageSec = ($nowMillis - (int) ($cached['lastUpdatedMillis'] ?? 0)) / 1000.0;
             if ($ageSec < $ttlSeconds) {
+                $cached['events'] = $existingRealEvents;
                 return $cached;
             }
         }
 
         // Build parallel request batch
+        // ondeassistir.net.br não mantém histórico de datas passadas (retorna os jogos de hoje)
         $requests = [
-            'ondeassistir' => [
-                'url' => 'https://ondeassistir.net.br/?oa_dia=' . rawurlencode($dateIso),
-                'accept' => 'text/html,application/xhtml+xml',
-                'timeout' => 14,
-            ],
             'sportv3' => [
                 'url' => 'https://meuguia.tv/programacao/canal/SP3',
                 'accept' => 'text/html,application/xhtml+xml',
                 'timeout' => 12,
             ],
         ];
+        if (!$isPastDate) {
+            $requests['ondeassistir'] = [
+                'url' => 'https://ondeassistir.net.br/?oa_dia=' . rawurlencode($dateIso),
+                'accept' => 'text/html,application/xhtml+xml',
+                'timeout' => 14,
+            ];
+        }
 
         $futebolPath = null;
         if ($dateIso === $todayIso) {
@@ -89,22 +103,34 @@ final class ScheduleRepository
 
         $responses = HttpClient::getMulti($requests);
 
-        $primaryEvents = null;
+        $primaryEvents = [];
         $primaryErr = null;
-        if (($responses['ondeassistir']['ok'] ?? false) && is_string($responses['ondeassistir']['body'])) {
-            $primaryEvents = OndeAssistirParser::parseHtml($responses['ondeassistir']['body'], $dateIso);
-        } else {
-            $primaryErr = $responses['ondeassistir']['error'] ?? 'Falha ao consultar programação';
+        if (!$isPastDate) {
+            if (($responses['ondeassistir']['ok'] ?? false) && is_string($responses['ondeassistir']['body'])) {
+                $parsed = OndeAssistirParser::parseHtml($responses['ondeassistir']['body'], $dateIso);
+                $primaryEvents = array_values(array_filter(
+                    $parsed,
+                    static fn(array $ev): bool => ($ev['dateIso'] ?? '') === $dateIso
+                ));
+            } else {
+                $primaryErr = $responses['ondeassistir']['error'] ?? 'Falha ao consultar programação';
+            }
         }
 
         $sportv3Events = [];
         if (($responses['sportv3']['ok'] ?? false) && is_string($responses['sportv3']['body'])) {
-            $sportv3Events = MeuGuiaParser::parseChannelSchedule($responses['sportv3']['body'], $dateIso, 'SporTV 3');
+            $parsedSp3 = MeuGuiaParser::parseChannelSchedule($responses['sportv3']['body'], $dateIso, 'SporTV 3');
+            $sportv3Events = array_values(array_filter(
+                $parsedSp3,
+                static fn(array $ev): bool => ($ev['dateIso'] ?? '') === $dateIso
+            ));
         }
 
         $futebolScores = [];
+        $futebolEvents = [];
         if (($responses['futebolnatv']['ok'] ?? false) && is_string($responses['futebolnatv']['body'])) {
             $futebolScores = FutebolNaTvParser::parseHtml($responses['futebolnatv']['body']);
+            $futebolEvents = FutebolNaTvParser::parseEventsForDate($responses['futebolnatv']['body'], $dateIso);
         }
 
         $scores365 = [];
@@ -120,11 +146,26 @@ final class ScheduleRepository
 
         $combinedScores = array_merge($futebolScores, $scores365);
 
-        if ($primaryEvents !== null) {
-            $merged = self::mergeEventsWithSportv3($primaryEvents, $sportv3Events);
-            $withScores = ScoreMatcher::applyScores($merged, $combinedScores);
+        // Monta base real do dia:
+        // - Hoje/futuras: OndeAssistir + SporTV 3 (fallback: cache real / FutebolNaTV)
+        // - Passadas (ONTEM): preserva eventos reais em cache + complementa com FutebolNaTV (/jogos-ontem/) e SporTV 3
+        $baseEvents = [];
+        if (count($primaryEvents) > 0) {
+            $baseEvents = self::mergeEventsWithSportv3($primaryEvents, $sportv3Events);
+        } elseif (count($existingRealEvents) > 0) {
+            $withSp3 = self::mergeEventsWithSportv3($existingRealEvents, $sportv3Events);
+            $baseEvents = self::mergeMissingEvents($withSp3, $futebolEvents);
+        } elseif (count($futebolEvents) > 0 || count($sportv3Events) > 0) {
+            $baseEvents = self::mergeEventsWithSportv3($futebolEvents, $sportv3Events);
+        }
+
+        if (count($baseEvents) > 0) {
+            $withScores = ScoreMatcher::applyScores($baseEvents, $combinedScores);
             $withLogos = $this->footballLogos->enrichFootballLogos($withScores);
-            $enriched = $this->athletePhotos->enrichIndividualAthletes($withLogos);
+            $enriched = array_values(array_filter(
+                $this->athletePhotos->enrichIndividualAthletes($withLogos),
+                static fn(array $ev): bool => ($ev['dateIso'] ?? '') === $dateIso
+            ));
 
             if (count($enriched) > 0) {
                 $payload = [
@@ -139,17 +180,14 @@ final class ScheduleRepository
             }
         }
 
-        if (count($sportv3Events) > 0) {
-            $withScores = ScoreMatcher::applyScores($sportv3Events, $combinedScores);
-            $payload = [
+        if ($isPastDate) {
+            return [
                 'dateIso' => $dateIso,
-                'events' => $withScores,
+                'events' => [],
                 'isUsingOfflineSeed' => false,
                 'lastUpdatedMillis' => $nowMillis,
                 'error' => null,
             ];
-            $this->writeJsonCache("schedule_{$dateIso}.json", $payload);
-            return $payload;
         }
 
         if (is_array($cached) && !empty($cached['events'])) {
@@ -394,6 +432,83 @@ final class ScheduleRepository
         });
 
         return $merged;
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $baseEvents
+     * @param array<int, array<string, mixed>> $candidateEvents
+     * @return array<int, array<string, mixed>>
+     */
+    public static function mergeMissingEvents(array $baseEvents, array $candidateEvents): array
+    {
+        if (count($candidateEvents) === 0) {
+            return $baseEvents;
+        }
+        if (count($baseEvents) === 0) {
+            return $candidateEvents;
+        }
+
+        $result = $baseEvents;
+        foreach ($candidateEvents as $cand) {
+            $alreadyExists = false;
+            foreach ($result as $existing) {
+                if (($existing['id'] ?? '') === ($cand['id'] ?? '')) {
+                    $alreadyExists = true;
+                    break;
+                }
+                if (
+                    ($existing['sport'] ?? '') === ($cand['sport'] ?? '')
+                    && abs((int) ($existing['startEpochMillis'] ?? 0) - (int) ($cand['startEpochMillis'] ?? 0)) <= 60 * 60000
+                    && self::matchupsOverlap($existing, $cand)
+                ) {
+                    $alreadyExists = true;
+                    break;
+                }
+            }
+            if (!$alreadyExists) {
+                $result[] = $cand;
+            }
+        }
+
+        $seen = [];
+        $deduped = [];
+        foreach ($result as $ev) {
+            if (!isset($seen[$ev['id']])) {
+                $seen[$ev['id']] = true;
+                $deduped[] = $ev;
+            }
+        }
+
+        usort($deduped, static function (array $a, array $b): int {
+            $cmp = $a['startEpochMillis'] <=> $b['startEpochMillis'];
+            if ($cmp !== 0) {
+                return $cmp;
+            }
+            return SportCategory::ordinal($a['sport']) <=> SportCategory::ordinal($b['sport']);
+        });
+
+        return $deduped;
+    }
+
+    /**
+     * @param array<string, mixed> $a
+     * @param array<string, mixed> $b
+     */
+    private static function matchupsOverlap(array $a, array $b): bool
+    {
+        $h1 = trim((string) ($a['homeTeam'] ?? ''));
+        $a1 = trim((string) ($a['awayTeam'] ?? ''));
+        $h2 = trim((string) ($b['homeTeam'] ?? ''));
+        $a2 = trim((string) ($b['awayTeam'] ?? ''));
+
+        if ($h1 !== '' && $a1 !== '' && $h2 !== '' && $a2 !== '') {
+            $direct = ScoreMatcher::teamSimilarity($h1, $h2) >= 0.75
+                && ScoreMatcher::teamSimilarity($a1, $a2) >= 0.75;
+            $reverse = ScoreMatcher::teamSimilarity($h1, $a2) >= 0.75
+                && ScoreMatcher::teamSimilarity($a1, $h2) >= 0.75;
+            return $direct || $reverse;
+        }
+        return self::titlesOverlap($a, $b);
     }
 
     /**

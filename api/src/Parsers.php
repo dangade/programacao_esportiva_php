@@ -557,12 +557,7 @@ final class FutebolNaTvParser
 
             $headEl = HtmlDomHelper::firstByXpath($xpath, './/*[contains(concat(" ", normalize-space(@class), " "), " m-head ")]', $article);
             $headText = HtmlDomHelper::cleanText($headEl);
-
-            $strongEl = HtmlDomHelper::firstByXpath($xpath, './/*[contains(concat(" ", normalize-space(@class), " "), " m-time ")]//strong', $article);
-            $statusText = HtmlDomHelper::cleanText($strongEl);
-            if ($statusText === '') {
-                $statusText = $isFinished ? 'FIM' : ($isLive ? 'VIVO' : '');
-            }
+            $statusText = self::resolveStatusText($xpath, $article, $isFinished, $isLive);
 
             $teamEls = $xpath->query('.//*[contains(concat(" ", normalize-space(@class), " "), " m-teams ")]//*[contains(concat(" ", normalize-space(@class), " "), " m-team ")]', $article);
             if ($teamEls === false || $teamEls->length < 2) {
@@ -617,6 +612,214 @@ final class FutebolNaTvParser
         }
 
         return $results;
+    }
+
+    /**
+     * Converte os jogos do FutebolNaTV (ex.: /jogos-ontem/) em eventos completos,
+     * permitindo exibir a programação do dia anterior quando a fonte primária não mantém histórico.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function parseEventsForDate(string $html, string $targetDateIso): array
+    {
+        $tz = new \DateTimeZone('America/Sao_Paulo');
+        $targetDate = \DateTimeImmutable::createFromFormat('!Y-m-d', $targetDateIso, $tz);
+        if ($targetDate === false) {
+            $targetDate = new \DateTimeImmutable('today', $tz);
+            $targetDateIso = $targetDate->format('Y-m-d');
+        }
+
+        $doc = HtmlDomHelper::loadHtml($html);
+        $xpath = new \DOMXPath($doc);
+        $articles = $xpath->query('//article[contains(concat(" ", normalize-space(@class), " "), " match ")]');
+        if ($articles === false) {
+            return [];
+        }
+
+        $events = [];
+        foreach ($articles as $article) {
+            if (!$article instanceof \DOMElement) {
+                continue;
+            }
+            $statusAttr = strtolower(HtmlDomHelper::attr($article, 'data-status'));
+            $isFinished = $statusAttr === 'final' || $statusAttr === 'finished';
+            $isLive = $statusAttr === 'live';
+
+            $teamEls = $xpath->query('.//*[contains(concat(" ", normalize-space(@class), " "), " m-teams ")]//*[contains(concat(" ", normalize-space(@class), " "), " m-team ")]', $article);
+            if ($teamEls === false || $teamEls->length < 2) {
+                continue;
+            }
+
+            $homeEl = $teamEls->item(0);
+            $awayEl = $teamEls->item(1);
+            if (!$homeEl instanceof \DOMElement || !$awayEl instanceof \DOMElement) {
+                continue;
+            }
+
+            $homeName = HtmlDomHelper::cleanText(HtmlDomHelper::firstByXpath($xpath, './/*[contains(concat(" ", normalize-space(@class), " "), " m-name ")]', $homeEl));
+            $awayName = HtmlDomHelper::cleanText(HtmlDomHelper::firstByXpath($xpath, './/*[contains(concat(" ", normalize-space(@class), " "), " m-name ")]', $awayEl));
+            if ($homeName === '' || $awayName === '') {
+                continue;
+            }
+
+            $headComp = HtmlDomHelper::cleanText(HtmlDomHelper::firstByXpath($xpath, './/*[contains(concat(" ", normalize-space(@class), " "), " m-head ")]//p', $article));
+            if ($headComp === '') {
+                $headComp = HtmlDomHelper::cleanText(HtmlDomHelper::firstByXpath($xpath, './/*[contains(concat(" ", normalize-space(@class), " "), " m-head ")]//b', $article));
+            }
+            if ($headComp === '') {
+                $headComp = HtmlDomHelper::cleanText(HtmlDomHelper::firstByXpath($xpath, './/*[contains(concat(" ", normalize-space(@class), " "), " m-head ")]', $article));
+            }
+            $competition = $headComp !== '' ? trim((string) preg_replace('/\s+/u', ' ', $headComp)) : 'Futebol';
+
+            [$timeDisplay, $startMillis] = self::resolveEventTime($xpath, $article, $targetDate, $tz);
+            $statusText = self::resolveStatusText($xpath, $article, $isFinished, $isLive);
+
+            $homeImg = HtmlDomHelper::firstByXpath($xpath, './/img[contains(concat(" ", normalize-space(@class), " "), " m-crest ")]', $homeEl);
+            $awayImg = HtmlDomHelper::firstByXpath($xpath, './/img[contains(concat(" ", normalize-space(@class), " "), " m-crest ")]', $awayEl);
+            $homeLogo = $homeImg !== null ? (HtmlDomHelper::attr($homeImg, 'src') ?: null) : null;
+            $awayLogo = $awayImg !== null ? (HtmlDomHelper::attr($awayImg, 'src') ?: null) : null;
+
+            $rawHomeScore = HtmlDomHelper::cleanText(HtmlDomHelper::firstByXpath($xpath, './/*[contains(concat(" ", normalize-space(@class), " "), " m-score ")]', $homeEl));
+            $rawAwayScore = HtmlDomHelper::cleanText(HtmlDomHelper::firstByXpath($xpath, './/*[contains(concat(" ", normalize-space(@class), " "), " m-score ")]', $awayEl));
+            $validScore = ($isFinished || $isLive)
+                && $rawHomeScore !== ''
+                && $rawAwayScore !== ''
+                && ctype_digit($rawHomeScore)
+                && ctype_digit($rawAwayScore);
+
+            $channels = self::parseChannels($xpath, $article);
+            $linkEl = HtmlDomHelper::firstByXpath($xpath, './/a[contains(concat(" ", normalize-space(@class), " "), " m-link ")]', $article);
+            $linkHref = $linkEl !== null ? HtmlDomHelper::attr($linkEl, 'href') : '';
+            $detailsUrl = null;
+            if (str_starts_with($linkHref, 'http')) {
+                $detailsUrl = $linkHref;
+            } elseif (str_starts_with($linkHref, '/')) {
+                $detailsUrl = 'https://www.futebolnatv.com.br' . $linkHref;
+            }
+
+            $title = "{$homeName} x {$awayName}";
+            $isWomen = self::detectWomen("{$competition} {$homeName} {$awayName}");
+            $id = self::buildDeterministicId($targetDateIso, $timeDisplay, "{$competition}|{$title}");
+
+            $events[] = [
+                'id' => $id,
+                'dateIso' => $targetDateIso,
+                'startEpochMillis' => $startMillis,
+                'timeDisplay' => $timeDisplay,
+                'sport' => 'FUTEBOL',
+                'competition' => $competition,
+                'title' => $title,
+                'homeTeam' => $homeName,
+                'awayTeam' => $awayName,
+                'channels' => $channels,
+                'detailsUrl' => $detailsUrl,
+                'source' => 'futebolnatv',
+                'homeScore' => $validScore ? $rawHomeScore : null,
+                'awayScore' => $validScore ? $rawAwayScore : null,
+                'matchStatusText' => $statusText !== '' ? $statusText : null,
+                'isFinishedConfirmed' => $isFinished,
+                'isLiveConfirmed' => $isLive,
+                'homeLogoUrl' => $homeLogo,
+                'awayLogoUrl' => $awayLogo,
+                'isWomen' => $isWomen,
+            ];
+        }
+
+        $seen = [];
+        $unique = [];
+        foreach ($events as $ev) {
+            if (!isset($seen[$ev['id']])) {
+                $seen[$ev['id']] = true;
+                $unique[] = $ev;
+            }
+        }
+        usort($unique, static fn(array $a, array $b): int => $a['startEpochMillis'] <=> $b['startEpochMillis']);
+        return $unique;
+    }
+
+    /** @return array<int, array{name:string,type:string,url:?string}> */
+    private static function parseChannels(\DOMXPath $xpath, \DOMElement $article): array
+    {
+        $rawNames = [];
+        $boldNodes = $xpath->query('.//*[contains(concat(" ", normalize-space(@class), " "), " m-channels ")]//b', $article);
+        if ($boldNodes !== false) {
+            foreach ($boldNodes as $n) {
+                $t = HtmlDomHelper::cleanText($n);
+                if ($t !== '') {
+                    $rawNames[] = $t;
+                }
+            }
+        }
+        if (count($rawNames) === 0) {
+            $spanNodes = $xpath->query('.//*[contains(concat(" ", normalize-space(@class), " "), " m-channels ")]//span', $article);
+            if ($spanNodes !== false) {
+                foreach ($spanNodes as $n) {
+                    $t = HtmlDomHelper::cleanText($n);
+                    if ($t !== '') {
+                        $rawNames[] = $t;
+                    }
+                }
+            }
+        }
+
+        $seen = [];
+        $result = [];
+        foreach ($rawNames as $raw) {
+            $ch = ChannelClassifier::classify($raw);
+            $k = TextUtil::lower($ch['name']) . '_' . $ch['type'];
+            if (!isset($seen[$k])) {
+                $seen[$k] = true;
+                $result[] = $ch;
+            }
+        }
+        return $result;
+    }
+
+    private static function resolveStatusText(\DOMXPath $xpath, \DOMElement $article, bool $isFinished, bool $isLive): string
+    {
+        $smallEl = HtmlDomHelper::firstByXpath($xpath, './/*[contains(concat(" ", normalize-space(@class), " "), " m-time ")]//small', $article);
+        $smallText = HtmlDomHelper::cleanText($smallEl);
+        if ($smallText !== '') {
+            return $smallText;
+        }
+
+        $strongEl = HtmlDomHelper::firstByXpath($xpath, './/*[contains(concat(" ", normalize-space(@class), " "), " m-time ")]//strong', $article);
+        $strongText = HtmlDomHelper::cleanText($strongEl);
+        if ($strongText !== '' && preg_match('/^\d{1,2}[h:]\d{2}$/', $strongText) !== 1) {
+            return $strongText;
+        }
+
+        return $isFinished ? 'FIM' : ($isLive ? 'VIVO' : '');
+    }
+
+    /** @return array{0:string,1:int} */
+    private static function resolveEventTime(\DOMXPath $xpath, \DOMElement $article, \DateTimeImmutable $targetDate, \DateTimeZone $tz): array
+    {
+        $tsRaw = HtmlDomHelper::attr($article, 'data-ts');
+        if ($tsRaw !== '' && ctype_digit($tsRaw)) {
+            $tsSeconds = (int) $tsRaw;
+            if ($tsSeconds > 0) {
+                $dt = (new \DateTimeImmutable('@' . $tsSeconds))->setTimezone($tz);
+                return [$dt->format('H:i'), $tsSeconds * 1000];
+            }
+        }
+
+        $strongEl = HtmlDomHelper::firstByXpath($xpath, './/*[contains(concat(" ", normalize-space(@class), " "), " m-time ")]//strong', $article);
+        $strongText = HtmlDomHelper::cleanText($strongEl);
+        $hour = 12;
+        $minute = 0;
+        if (preg_match('/(\d{1,2})[h:](\d{2})/', $strongText, $m) === 1) {
+            $hour = max(0, min(23, (int) $m[1]));
+            $minute = max(0, min(59, (int) $m[2]));
+        }
+        $dt = $targetDate->setTime($hour, $minute, 0);
+        return [$dt->format('H:i'), $dt->getTimestamp() * 1000];
+    }
+
+    private static function buildDeterministicId(string $dateIso, string $timeDisplay, string $rawTitle): string
+    {
+        $normalized = trim(TextUtil::stripDiacritics("fntv|{$dateIso}|{$timeDisplay}|" . TextUtil::lower($rawTitle)));
+        return substr(hash('sha256', $normalized), 0, 24);
     }
 
     public static function detectWomen(string $text): bool

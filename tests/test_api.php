@@ -109,19 +109,33 @@ $mgEvents = MeuGuiaParser::parseChannelSchedule($mgHtml, '2026-12-06', 'SporTV 3
 assertEq(1, count($mgEvents), 'MeuGuia dedup + live filter');
 assertEq('MOTOR', $mgEvents[0]['sport'], 'MeuGuia sport');
 
-// 4. FutebolNaTvParser + ScoreMatcher (reversed teams)
+// 4. FutebolNaTvParser + ScoreMatcher (reversed teams) + parseEventsForDate
 $fntvHtml = <<<'HTML'
-<article class="match" data-status="final">
-  <div class="m-head">Premier League</div>
-  <div class="m-time"><strong>FIM</strong></div>
+<article class="match" data-status="final" data-ts="1765047600">
+  <div class="m-head"><p><b>Premier League</b> - Rodada 15</p></div>
+  <div class="m-time"><strong>16:00</strong><small>FIM</small></div>
   <div class="m-teams">
     <div class="m-team"><img class="m-crest" src="https://example.com/chelsea.png" /><span class="m-name">Chelsea FC</span><span class="m-score">3</span></div>
     <div class="m-team"><img class="m-crest" src="https://example.com/liverpool.png" /><span class="m-name">Liverpool</span><span class="m-score">1</span></div>
   </div>
+  <div class="m-channels"><span><b>ESPN</b></span><span><b>DISNEY+</b></span></div>
+  <a class="m-link" href="/jogo/chelsea-liverpool"></a>
 </article>
 HTML;
 $scores = FutebolNaTvParser::parseHtml($fntvHtml);
 assertEq(1, count($scores), 'FutebolNaTv parsed count');
+assertEq('FIM', $scores[0]['statusText'], 'FutebolNaTv statusText prefers small');
+
+$fntvEvents = FutebolNaTvParser::parseEventsForDate($fntvHtml, '2026-12-06');
+assertEq(1, count($fntvEvents), 'FutebolNaTv parseEventsForDate count');
+assertEq('2026-12-06', $fntvEvents[0]['dateIso'], 'FutebolNaTv event dateIso');
+assertEq('Chelsea FC', $fntvEvents[0]['homeTeam'], 'FutebolNaTv event homeTeam');
+assertEq('Liverpool', $fntvEvents[0]['awayTeam'], 'FutebolNaTv event awayTeam');
+assertEq('3', $fntvEvents[0]['homeScore'], 'FutebolNaTv event homeScore');
+assertEq('1', $fntvEvents[0]['awayScore'], 'FutebolNaTv event awayScore');
+assertEq(true, $fntvEvents[0]['isFinishedConfirmed'], 'FutebolNaTv event finished');
+assertEq(['ESPN', 'Disney+'], array_column($fntvEvents[0]['channels'], 'name'), 'FutebolNaTv event channels');
+assertEq('https://www.futebolnatv.com.br/jogo/chelsea-liverpool', $fntvEvents[0]['detailsUrl'], 'FutebolNaTv event link');
 
 $matched = ScoreMatcher::applyScores([[
     'id' => 'e1', 'dateIso' => '2026-12-06', 'startEpochMillis' => 1000, 'timeDisplay' => '12:00',
@@ -134,6 +148,23 @@ $matched = ScoreMatcher::applyScores([[
 assertEq('1', $matched[0]['homeScore'], 'ScoreMatcher swapped homeScore');
 assertEq('3', $matched[0]['awayScore'], 'ScoreMatcher swapped awayScore');
 assertEq('https://example.com/liverpool.png', $matched[0]['homeLogoUrl'], 'ScoreMatcher swapped homeLogoUrl');
+
+$mergedMissing = ScheduleRepository::mergeMissingEvents(
+    [[
+        'id' => 'base1', 'dateIso' => '2026-12-06', 'startEpochMillis' => 1765047600000,
+        'sport' => 'FUTEBOL', 'competition' => 'Premier League', 'title' => 'Chelsea x Liverpool',
+        'homeTeam' => 'Chelsea', 'awayTeam' => 'Liverpool', 'channels' => [],
+    ]],
+    [
+        $fntvEvents[0],
+        [
+            'id' => 'extra2', 'dateIso' => '2026-12-06', 'startEpochMillis' => 1765054800000,
+            'sport' => 'FUTEBOL', 'competition' => 'La Liga', 'title' => 'Real Madrid x Barcelona',
+            'homeTeam' => 'Real Madrid', 'awayTeam' => 'Barcelona', 'channels' => [],
+        ],
+    ]
+);
+assertEq(2, count($mergedMissing), 'mergeMissingEvents deduplicates same matchup and adds missing');
 
 // 5. Scores365Parser key events & standings
 $gameJson = json_encode([

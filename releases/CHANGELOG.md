@@ -4,6 +4,14 @@ Histórico de releases empacotados e prontos para envio direto ao `public_html/`
 
 ---
 
+## v1.0.4 — 2026-12-07 21:20
+- **Arquivo:** `esportes-na-tv-php-v1.0.4.zip`
+- **SHA-256:** `0c54e3dc868425d9547dd0d3266ce811ba9adb0f75c765c5c15612cf4c7768e4`
+- **Mudanças:**
+  - **Remoção automática de alertas encerrados:** notificações agendadas passam a ser removidas automaticamente assim que o evento termina (seja por confirmação de `FIM`/placar ou pela duração estimada da modalidade), com limpeza ao abrir o app, ao sincronizar a programação e nos ciclos periódicos de 10s/30s; tentativas de agendar alerta em eventos já encerrados exibem aviso amigável.
+  - **Correção da aba `ONTEM`:** `ScheduleRepository` deixa de consultar `ondeassistir.net.br` para datas passadas (que retornava jogos de hoje), filtra estritamente eventos por `dateIso`, preserva eventos reais salvos em cache e complementa a grade do dia anterior com `FutebolNaTvParser::parseEventsForDate()` (`/jogos-ontem/`), `MeuGuiaParser` (`SporTV 3`) e placares do `365Scores`.
+  - Adicionados nomes canônicos adicionais em `ChannelClassifier` (`Premiere`, `Prime Video`, `Canal GOAT`, `Paramount+`, `Globoplay`, `Max`, `TNT`, `Space`, `Nosso Futebol`, `TV Cultura`, `TV Brasil`, `RedeTV!`, `Onefootball`), correção do `statusText` em `FutebolNaTvParser` (priorizando `.m-time small`) e novos testes em `tests/test_api.php`.
+
 ## v1.0.3 — 2026-12-06 11:19
 - **Arquivo:** `esportes-na-tv-php-v1.0.3.zip`
 - **SHA-256:** `b1b2cb89266793e39befc4898f0ae66b02855d3777bfa971d4390a344d39df13`
